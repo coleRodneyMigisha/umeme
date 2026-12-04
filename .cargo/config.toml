@@ -1,0 +1,10 @@
+# Copy this file to ~/Code/umeme/.cargo/config.toml (the guide shows how).
+# It tells cargo: "never go to the internet for crates; use the folder of downloaded crates instead".
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "/home/kingcole/Code/holiday_projects/01_umeme/offline/vendor"
+
+[net]
+offline = true

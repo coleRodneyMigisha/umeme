@@ -1,0 +1,9 @@
+[package]
+name = "umeme"
+version = "0.1.0"
+edition = "2024"
+description = "A battery and power-cut guard: learns your real runtime, warns, saves your work, suspends."
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
