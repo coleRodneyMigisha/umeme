@@ -7,3 +7,6 @@ description = "A battery and power-cut guard: learns your real runtime, warns, s
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
