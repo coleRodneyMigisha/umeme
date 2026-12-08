@@ -1,6 +1,6 @@
 # umeme
 
-A battery and power-cut guard for a Linux laptop. *Umeme* is Swahili for electricity. It reads the battery from `/sys` every 30 seconds, keeps the readings in SQLite, learns how long the battery really lasts, and acts before the power dies: a warning at 20%, a snapshot of your git repositories at 10%, a suspend at 5%.
+A battery and power-cut guard for a Linux laptop. *Umeme* is Swahili for electricity. It reads the battery from `/sys` every 30 seconds, keeps the readings in SQLite, learns how long the battery really lasts, and acts before the power dies: a warning at 20%, a snapshot of your git repositories at 10%, and a suspend at 5%.
 
 ```bash
 umeme status                          # the battery now, the learnt drain rate, the time left
