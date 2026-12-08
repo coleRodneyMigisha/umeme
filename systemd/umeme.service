@@ -7,7 +7,7 @@ After = graphical-session.target
 PartOf = graphical-session.target
 
 [Service]
-ExecStart = %h/.cargo/bin/umeme run
+ExecStart= %h/.cargo/bin/umeme run
 Restart = on-failure
 RestartSec = 10
 
