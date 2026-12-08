@@ -2,6 +2,7 @@
 name = "umeme"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "A battery and power-cut guard: learns your real runtime, warns, saves your work, suspends."
 
 [dependencies]
