@@ -49,6 +49,11 @@ enum Cmd {
     Resume,
     /// Print the default config file (save it with `umeme init-config > ~/.config/umeme/config.toml`).
     InitConfig,
+    /// Show charger plug/unplug times recorded by the umeme_ac kernel module (day 4).
+    Events {
+        #[arg(long, default_value = "/proc/umeme_events")]
+        file: PathBuf
+    }
 }
 
 fn main() -> Result<()> {
@@ -138,6 +143,22 @@ fn main() -> Result<()> {
             let secs = pause::parse_duration(&duration)?;
             pause::pause_until(&pause_file, unix_now() + secs)?;
             println!("paused for {duration}: umeme records but takes no action until then");
+        }
+        Cmd::Events { file } => {
+            let text = match std::fs::read_to_string(&file) {
+                Ok(t) => t,
+                Err(_) => anyhow::bail!("{} not found: is the module loaded? (sudo insmod umeme_ac.ko)", file.display()),
+            };
+            let now = unix_now();
+            for line in text.lines() {
+                // each line: "<unix time> <name> <0|1>"
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if let [when, name, online] = parts[..] {
+                    let ago = now - when.parse::<i64>().unwrap_or(now);
+                    let what = if online == "1" { "plugged in" } else { "unplugged" };
+                    println!("{:>9} ago  {name} {what}", fmt_minutes(ago as f64 / 60.0));
+                }
+            }
         }
         Cmd::Resume => {
             pause::resume(&pause_file)?;

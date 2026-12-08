@@ -50,7 +50,7 @@ pub fn save_all(cfg: &Config, dry_run: bool) -> Result<()> {
         match snapshot_repo(repo, dry_run) {
             Ok(Some(sha)) => println!("saved {} as stash {}", repo.display(), &sha[..12.min(sha.len())]),
             Ok(None) => println!("{}: nothing to save", repo.display()),
-            Err(e) => failures.push(format!("{}: (e:#)", repo.display()))
+            Err(_e) => failures.push(format!("{}: (e:#)", repo.display()))
         }
     }
     for cmd in &cfg.save_commands {
