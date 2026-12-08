@@ -1,42 +1,54 @@
-//! The `umeme` command line. Every subcommand is a thin layer over the library in src/lib.rs
-
+//! The `umeme` command line. Every subcommand is a thin layer over the library in src/lib.rs.
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
-use umeme::{battery, config, history, unix_now};
-
+use std::thread::sleep;
+use std::time::Duration;
+use umeme::{actions, battery, config, guard, history, pause, unix_now};
 
 #[derive(Parser)]
 #[command(name = "umeme", version, about = "Battery and power-cut guard")]
 struct Cli {
-    // Where to read power supplies from (tests point this at a fake folder)
+    /// Where to read power supplies from (tests point this at a fake folder).
     #[arg(long, global = true, default_value = battery::DEFAULT_SYSFS)]
     sysfs: PathBuf,
-    // Config file (default: ~/.config/umeme/config.toml).
+    /// Config file (default: ~/.config/umeme/config.toml).
     #[arg(long, global = true)]
     config: Option<PathBuf>,
-    // Folder for the database and pause file (default: ~/.local/share/umeme).
+    /// Folder for the database and pause file (default: ~/.local/share/umeme).
     #[arg(long, global = true)]
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
-    command: Cmd
+    command: Cmd,
 }
-
 
 #[derive(Subcommand)]
 enum Cmd {
-    // Show the batter now, the learnt drain rate and the time left.
+    /// Show the battery now, the learnt drain rate and the time left.
     Status,
-    // take one reading and store it in the history database.
+    /// Take ONE reading and store it in the history database.
     Record,
-    // show a summary per day.
+    /// Show a summary per day.
     History {
         #[arg(long, default_value_t = 7)]
-        days: u64
+        days: u64,
     },
-    // print the default config file (save it with `umeme init-config > ~/.config/umeme/config.toml`).
-    InitConfig
+    /// Watch the battery forever (this is what the systemd service runs).
+    Run {
+        /// Print the actions instead of doing them.
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop after this many readings (for testing; default: never stop).
+        #[arg(long)]
+        max_readings: Option<u64>,
+    },
+    /// Switch the actions off for a while, e.g. `umeme pause 30m`.
+    Pause { duration: String },
+    /// End a pause now.
+    Resume,
+    /// Print the default config file (save it with `umeme init-config > ~/.config/umeme/config.toml`).
+    InitConfig,
 }
 
 fn main() -> Result<()> {
@@ -44,16 +56,17 @@ fn main() -> Result<()> {
     let cfg_path = cli.config.clone().unwrap_or_else(config::default_config_path);
     let data_dir = cli.data_dir.clone().unwrap_or_else(config::default_data_dir);
     let db_path = data_dir.join("history.sqlite");
+    let pause_file = data_dir.join("paused_until");
 
     match cli.command {
         Cmd::InitConfig => print!("{}", config::Config::default_toml()),
         Cmd::Status => {
             let cfg = config::Config::load(&cfg_path)?;
             let r = battery::read(&cli.sysfs)?;
-            println!("battery {}% {}", r.capacity, r.status.as_str());
-            println!("charger {}", if r.ac_online { "plugged in" } else { "unplugged" });
+            println!("battery   {}% {}", r.capacity, r.status.as_str());
+            println!("charger   {}", if r.ac_online { "plugged in" } else { "unplugged" });
             if let Some(m) = r.kernel_minutes_left() {
-                println!("kernel {} left (from current_now / power_now", fmt_minutes(m));
+                println!("kernel    {} left (from current_now / power_now)", fmt_minutes(m));
             }
             let conn = history::open(&db_path)?;
             match history::drain_rate_per_hour(&conn, unix_now(), cfg.learn_hours)? {
@@ -61,9 +74,12 @@ fn main() -> Result<()> {
                     println!("learnt    {rate:.1}% per hour on battery");
                     println!("predict   {} left at that rate", fmt_minutes(history::predict_minutes(r.capacity, rate)));
                 }
-                None => println!("learnt    not enough history yet (run the service for a while on battery)")
+                None => println!("learnt    not enough history yet (run the service for a while on battery)"),
             }
             println!("levels    warn {}% / save {}% / suspend {}%", cfg.warn_percent, cfg.save_percent, cfg.suspend_percent);
+            if let Some(left) = pause::remaining(&pause_file, unix_now()) {
+                println!("PAUSED    for {} more", fmt_minutes(left as f64 / 60.0));
+            }
         }
         Cmd::Record => {
             let r = battery::read(&cli.sysfs)?;
@@ -80,13 +96,59 @@ fn main() -> Result<()> {
                 println!("{day:<12} {lo:>5} {hi:>5} {:>11.1}h", hours);
             }
         }
+        Cmd::Run { dry_run, max_readings } => {
+            let cfg = config::Config::load(&cfg_path)?;
+            let conn = history::open(&db_path)?;
+            let mut guard = guard::Guard::new();
+            println!("umeme watching {} every {}s{}", cli.sysfs.display(), cfg.poll_seconds,
+                     if dry_run { " (dry run)" } else { "" });
+            let mut n = 0u64;
+            loop {
+                // A failed reading must not kill the guard: report it and try again next time.
+                match battery::read(&cli.sysfs) {
+                    Ok(r) => {
+                        let now = unix_now();
+                        history::record(&conn, now, &r)?;
+                        let rate = history::drain_rate_per_hour(&conn, now, cfg.learn_hours)?;
+                        let eta = rate.map(|x| history::predict_minutes(r.capacity, x)).or(r.kernel_minutes_left());
+                        let todo = guard.decide(&r, &cfg);
+                        if pause::remaining(&pause_file, now).is_some() {
+                            if !todo.is_empty() {
+                                println!("paused: skipping {todo:?}");
+                            }
+                        } else {
+                            for action in todo {
+                                println!("{}% -> {action:?}", r.capacity);
+                                if let Err(e) = actions::execute(action, &cfg, dry_run, eta) {
+                                    eprintln!("action {action:?} failed: {e:#}");
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => eprintln!("reading failed: {e:#}"),
+                }
+                n += 1;
+                if max_readings.is_some_and(|m| n >= m) {
+                    break;
+                }
+                sleep(Duration::from_secs(cfg.poll_seconds));
+            }
+        }
+        Cmd::Pause { duration } => {
+            let secs = pause::parse_duration(&duration)?;
+            pause::pause_until(&pause_file, unix_now() + secs)?;
+            println!("paused for {duration}: umeme records but takes no action until then");
+        }
+        Cmd::Resume => {
+            pause::resume(&pause_file)?;
+            println!("resumed");
+        }
     }
     Ok(())
 }
 
-
-// 135.0 -> "2h 15m"
+/// 135.0 -> "2h 15m"
 fn fmt_minutes(m: f64) -> String {
     let total = m.round() as i64;
-    if total >= 60 { format!("{}h {:02}m", total / 60, total % 60)} else { format!("{total}m")}
+    if total >= 60 { format!("{}h {:02}m", total / 60, total % 60) } else { format!("{total}m") }
 }

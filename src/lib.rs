@@ -3,6 +3,9 @@
 
 pub mod battery;
 pub mod config;
+pub mod guard;
+pub mod actions;
+pub mod pause;
 pub mod history;
 
 

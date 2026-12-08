@@ -1,0 +1,15 @@
+# ~/.config/systemd/user/umeme.service
+
+[Unit]
+Description = umeme battery and power-cut guard
+# start with your desktop session (notifications need it) and stop with it
+After = graphical-session.target
+PartOf = graphical-session.target
+
+[Service]
+ExecStart = %h/.cargo/bin/umeme run
+Restart = on-failure
+RestartSec = 10
+
+[Install]
+WantedBy = graphical-session.target
