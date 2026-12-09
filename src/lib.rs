@@ -8,6 +8,8 @@ pub mod actions;
 pub mod pause;
 pub mod history;
 
+#[cfg(not(target_os = "linux"))]
+compile_error!("umeme only supports Linux: it reads the battery from /sys/class/power_supply and uses systemd.");
 
 #[cfg(test)]
 mod testutil;
