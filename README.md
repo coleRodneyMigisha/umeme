@@ -3,7 +3,7 @@
 [![Crates.io](https://img.shields.io/crates/v/umeme.svg)](https://crates.io/crates/umeme)
 [![License](https://img.shields.io/crates/l/umeme.svg)](LICENSE)
 
-![umeme demo](https://raw.githubusercontent.com/coleRodneyMigisha/umeme/main/docs/status.png)
+![umeme demo](https://raw.githubusercontent.com/coleRodneyMigisha/umeme/main/doc/status.png)
 
 A battery and power-cut guard for a Linux laptop. *Umeme* is Swahili for electricity. It reads the battery from `/sys` every 30 seconds, keeps the readings in SQLite, learns how long the battery really lasts, and acts before the power dies: a warning at 20%, a snapshot of your git repositories at 10%, and a suspend at 5%.
 
@@ -27,7 +27,7 @@ systemctl --user daemon-reload && systemctl --user enable --now umeme
 ```
 
 Config: `~/.config/umeme/config.toml`. History and pause file: `~/.local/share/umeme`.
-Tests: `cargo test` (they use a fake battery folder).
+Tests: `cargo test`. The optional kernel-module build test needs headers for your running kernel.
 
 ## Kernel module (optional)
 

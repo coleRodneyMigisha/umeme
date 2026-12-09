@@ -10,7 +10,7 @@ use std::process::Command;
 
 
 /// run one action.
-/// errors in one save hook do not stop the pothers; they are reported at the end.
+/// errors in one save hook do not stop the others; they are reported at the end.
 pub fn execute(action: Action, cfg: &Config, dry_run: bool, minutes_left:Option<f64>) -> Result<()> {
     let eta = minutes_left.map(|m| format!(", about {:.0} min left", m)).unwrap_or_default();
     match action {
@@ -50,7 +50,7 @@ pub fn save_all(cfg: &Config, dry_run: bool) -> Result<()> {
         match snapshot_repo(repo, dry_run) {
             Ok(Some(sha)) => println!("saved {} as stash {}", repo.display(), &sha[..12.min(sha.len())]),
             Ok(None) => println!("{}: nothing to save", repo.display()),
-            Err(_e) => failures.push(format!("{}: (e:#)", repo.display()))
+            Err(e) => failures.push(format!("{}: {e:#}", repo.display()))
         }
     }
     for cmd in &cfg.save_commands {
@@ -137,6 +137,14 @@ mod tests {
         assert!(String::from_utf8_lossy(&list.stdout).contains("umeme autosave"));
         assert_eq!(sha.len(), 40);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_all_preserves_repository_error_details() {
+        let missing = std::env::temp_dir().join(format!("umeme_missing_repo_{}", std::process::id()));
+        let cfg = Config { repos: vec![missing], ..Config::default() };
+        let err = save_all(&cfg, false).unwrap_err().to_string();
+        assert!(err.contains("git stash create failed"), "{err}");
     }
 
     #[test]
