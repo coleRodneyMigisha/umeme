@@ -27,7 +27,7 @@ systemctl --user daemon-reload && systemctl --user enable --now umeme
 ```
 
 Config: ~/.config/umeme/config.toml. History and pause file: ~/.local/share/umeme.
-Tests: cargo test (they use a fake battery folder).
+Tests: cargo test. The optional kernel-module build test needs headers for your running kernel.
 
 ## Kernel module (optional)
 
