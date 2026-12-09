@@ -6,7 +6,6 @@ rust-version = "1.85"
 license = "MIT"
 description = "A battery and power-cut guard: learns your real runtime, warns, saves your work, suspends."
 repository = "https://github.com/coleRodneyMigisha/umeme"
-homepage = "https://github.com/coleRodneyMigisha/umeme"
 readme = "README.md"
 keywords = ["battery", "power", "linux", "laptop", "systemd"]
 categories = ["command-line-utilities", "os::linux-apis"]
