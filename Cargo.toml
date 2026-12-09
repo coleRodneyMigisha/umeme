@@ -2,8 +2,14 @@
 name = "umeme"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 license = "MIT"
 description = "A battery and power-cut guard: learns your real runtime, warns, saves your work, suspends."
+repository = "https://github.com/coleRodneyMigisha/umeme"
+readme = "README.md"
+keywords = ["battery", "linux", "power", "laptop", "systemd"]
+categories = ["command-line-utilities", "os::linux-apis"]
+exclude = ["kernel/", ".cargo/", "docs/", ".github/"]
 
 [dependencies]
 anyhow = "1"
