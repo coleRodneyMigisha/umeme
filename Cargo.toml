@@ -10,7 +10,7 @@ homepage = "https://github.com/coleRodneyMigisha/umeme"
 readme = "README.md"
 keywords = ["battery", "power", "linux", "laptop", "systemd"]
 categories = ["command-line-utilities", "os::linux-apis"]
-exclude = ["kernel/", ".cargo/", ".cargo.off/", "doc/", ".github/"]
+exclude = ["kernel/", "tests/", ".cargo/", ".cargo.off/", "doc/", ".github/"]
 
 [dependencies]
 anyhow = "1"
