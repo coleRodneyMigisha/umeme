@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Save and suspend even when the desktop notification fails or never answers.
+- Keep guarding when the history database is damaged, read-only or the disk is full.
+- Levels passed during a pause now fire when the pause ends; before, they were lost until the next charge.
+- Try again at the next reading when the suspend command fails, for example because another program is blocking sleep.
+- A save command that hangs no longer stops umeme from suspending: after 60 seconds it is left running and umeme moves on.
+- Refuse a pause longer than 366 days, and no longer crash on huge numbers in `pause` and `history --days`.
+
 ## [0.1.1] - 2026-12-09
 
 ### Fixed

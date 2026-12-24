@@ -24,7 +24,10 @@ pub fn parse_duration(text: &str) -> Result<i64> {
         'd' => 86_400,
         _ => bail!("bad duration {text:?}: the unit must be s, m, h or d"),
     };
-    Ok(n * per)
+    match n.checked_mul(per) {
+        Some(secs) if secs <= 366 * 86_400 => Ok(secs),
+        _ => bail!("{text:?} is too long: at most 366d"),
+    }
 }
 
     /// Pause until unix time `until`.
@@ -32,7 +35,10 @@ pub fn pause_until(file: &Path, until: i64) -> Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(file, until.to_string())?;
+    // write a second file, then rename: the running daemon never sees a half-written time.
+    let part = file.with_extension("part");
+    fs::write(&part, until.to_string())?;
+    fs::rename(&part, file)?;
     Ok(())
 }
 
@@ -64,6 +70,7 @@ mod tests {
         assert!(parse_duration("10").is_err());
         assert!(parse_duration("m").is_err());
         assert!(parse_duration("-5m").is_err());
+        assert!(parse_duration("9999999999999999d").is_err());
     }
 
     #[test]

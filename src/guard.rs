@@ -19,7 +19,7 @@ pub enum Action {
 }
 
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Guard {
     warned: bool,
     saved: bool,
@@ -29,6 +29,11 @@ pub struct Guard {
 impl Guard {
     pub fn new() -> Guard {
         Guard::default()
+    }
+
+    /// the suspend command failed (for example, another program was blocking sleep): try again at the next reading.
+    pub fn suspend_failed(&mut self) {
+        self.suspended = false;
     }
 
     /// decide what to do about `r`. 

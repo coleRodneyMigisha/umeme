@@ -52,7 +52,7 @@ pub fn count(conn: &Connection) -> Result<i64> {
 ///
 /// Walk through consecutive pairs of readings. A pair counts when BOTH are Discharging and they are at most MAK_GAP_SECONDS apart. Add up the % lost and the seconds passed over all counting pairs; the rate is (% lost) / (hours passed). None if there is less than 10 minutes of data.
 pub fn drain_rate_per_hour(conn: &Connection, now: i64, hours: u64) -> Result<Option<f64>> {
-    let since = now - (hours as i64) * 3600;
+    let since = now.saturating_sub((hours.min(i64::MAX as u64) as i64).saturating_mul(3600));
     let mut stmt = conn.prepare(
         "
             SELECT ts, capacity, status FROM samples WHERE ts >= ?1 ORDER BY ts
@@ -89,7 +89,7 @@ pub fn predict_minutes(capacity: u8, rate_per_hour: f64) -> f64 {
 /// one line per day for the last `days` days: (day, min %, max %, number of readings on battery).
 /// hours on battery = readings x poll_seconds / 3600 (the caller knows poll_seconds).
 pub fn daily_summary(conn: &Connection, now: i64, days: u64) -> Result<Vec<(String, i64, i64, f64)>> {
-    let since = now - (days as i64) * 86_400;
+    let since = now.saturating_sub((days.min(i64::MAX as u64) as i64).saturating_mul(86_400));
     let mut stmt = conn.prepare(
         "
             SELECT date(ts, 'unixepoch', 'localtime') AS day, min(capacity), max(capacity), sum(CASE WHEN status = 'Discharging' THEN 1 ELSE 0 END) FROM samples WHERE ts >= ?1 GROUP BY day ORDER BY day

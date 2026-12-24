@@ -6,7 +6,24 @@ use crate::config::Config;
 use crate::guard::Action;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// how long to wait for a program before moving on. it is left running, never killed: a slow save may still finish.
+/// (without a limit, one stuck program would keep umeme from ever suspending the laptop.)
+const WAIT: Duration = Duration::from_secs(60);
+const NOTIFY_WAIT: Duration = Duration::from_secs(5);
+
+/// wait for `child` up to `limit`. None: it is still running.
+fn wait(child: Child, limit: Duration) -> Result<Option<Output>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(child.wait_with_output()));
+    match rx.recv_timeout(limit) {
+        Ok(out) => Ok(Some(out?)),
+        Err(_) => Ok(None),
+    }
+}
 
 
 /// run one action.
@@ -16,13 +33,21 @@ pub fn execute(action: Action, cfg: &Config, dry_run: bool, minutes_left:Option<
     match action {
         Action::Warn(pct) => notify("normal", &format!("Battery at {pct}%{eta}"), "Plug in the charger soon.", dry_run),
         Action::Save(pct) => {
-            notify("critical", &format!("Battery at {pct}%: saving your work"), "Snapshotting repositories.", dry_run)?;
+            tell(&format!("Battery at {pct}%: saving your work"), "Snapshotting repositories.", dry_run);
             save_all(cfg, dry_run)
         }
         Action::Suspend(pct) => {
-            notify("critical", &format!("Battery at {pct}%: suspending now"), "Plug in, then wake the laptop.", dry_run)?;
+            tell(&format!("Battery at {pct}%: suspending now"), "Plug in, then wake the laptop.", dry_run);
             run_shell(&cfg.suspend_command, dry_run)
         }
+    }
+}
+
+
+/// a critical notification that may fail: saving and suspending must go on without it.
+fn tell(title: &str, body: &str, dry_run: bool) {
+    if let Err(e) = notify("critical", title, body, dry_run) {
+        eprintln!("notification failed: {e:#}");
     }
 }
 
@@ -34,11 +59,12 @@ pub fn notify(urgency: &str, title: &str, body: &str, dry_run: bool) -> Result<(
         println!("[dry_run] notify ({urgency}): {title} - {body}");
         return Ok(());
     }
-    let status = Command::new("notify-send").args(["--app-name=umeme", "-u", urgency, title, body]).status().context("could not start notify-send")?;
-    if !status.success() {
-        bail!("notify-send failed: {status}");
+    let child = Command::new("notify-send").args(["--app-name=umeme", "-u", urgency, title, body]).spawn().context("could not start notify-send")?;
+    match wait(child, NOTIFY_WAIT)? {
+        Some(out) if !out.status.success() => bail!("notify-send failed: {}", out.status),
+        Some(_) => Ok(()),
+        None => bail!("notify-send did not answer within {} s", NOTIFY_WAIT.as_secs()),
     }
-    Ok(())
 }
 
 
@@ -75,7 +101,11 @@ pub fn snapshot_repo(repo: &Path, dry_run: bool) -> Result<Option<String>> {
         println!("[dry-run git -C {} stash create && git stash store", repo.display());
         return Ok(None);
     }
-    let out= Command::new("git").arg("-C").arg(repo).args(["stash", "create", "umeme autosave"]).output().context("could not start git")?;
+    let child = Command::new("git").arg("-C").arg(repo).args(["stash", "create", "umeme autosave"])
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("could not start git")?;
+    let Some(out) = wait(child, WAIT)? else {
+        bail!("git stash create did not finish within {} s", WAIT.as_secs());
+    };
     if !out.status.success() {
         bail!("git stash create failed: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -97,13 +127,14 @@ pub fn run_shell(cmd: &str, dry_run: bool) -> Result<()> {
         println!("[dry-run] sh -c {cmd:?}");
         return Ok(());
     }
-    let status = Command::new("sh").arg("-c").arg(cmd).status().with_context(|| format!("could not
-    run {cmd:?}"))?;
-    if !status.success() {
-        bail!("{cmd:?} exited with {status}");
+    let child = Command::new("sh").arg("-c").arg(cmd).spawn().with_context(|| format!("could not run {cmd:?}"))?;
+    match wait(child, WAIT)? {
+        Some(out) if !out.status.success() => bail!("{cmd:?} exited with {}", out.status),
+        Some(_) => {}
+        None => eprintln!("{cmd:?} is still running after {} s: moving on", WAIT.as_secs()),
     }
     Ok(())
-    }
+}
     
 #[cfg(test)]
 mod tests {

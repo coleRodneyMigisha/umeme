@@ -103,7 +103,11 @@ fn main() -> Result<()> {
         }
         Cmd::Run { dry_run, max_readings } => {
             let cfg = config::Config::load(&cfg_path)?;
-            let conn = history::open(&db_path)?;
+            // The history is only for the forecast: without it umeme must still warn, save and suspend.
+            let conn = history::open(&db_path).or_else(|e| {
+                eprintln!("cannot open {}: {e:#}; guarding without saved history", db_path.display());
+                history::open(std::path::Path::new(":memory:"))
+            })?;
             let mut guard = guard::Guard::new();
             println!("umeme watching {} every {}s{}", cli.sysfs.display(), cfg.poll_seconds,
                      if dry_run { " (dry run)" } else { "" });
@@ -113,19 +117,27 @@ fn main() -> Result<()> {
                 match battery::read(&cli.sysfs) {
                     Ok(r) => {
                         let now = unix_now();
-                        history::record(&conn, now, &r)?;
-                        let rate = history::drain_rate_per_hour(&conn, now, cfg.learn_hours)?;
+                        let rate = history::record(&conn, now, &r)
+                            .and_then(|()| history::drain_rate_per_hour(&conn, now, cfg.learn_hours))
+                            .unwrap_or_else(|e| {
+                                eprintln!("history not updated: {e:#}");
+                                None
+                            });
                         let eta = rate.map(|x| history::predict_minutes(r.capacity, x)).or(r.kernel_minutes_left());
-                        let todo = guard.decide(&r, &cfg);
-                        if pause::remaining(&pause_file, now).is_some() {
-                            if !todo.is_empty() {
-                                println!("paused: skipping {todo:?}");
-                            }
+                        let mut next = guard.clone();
+                        let todo = next.decide(&r, &cfg);
+                        if pause::remaining(&pause_file, now).is_some() && !todo.is_empty() {
+                            // `guard` stays as it was, so these levels still fire when the pause ends.
+                            println!("paused: holding back {todo:?}");
                         } else {
+                            guard = next;
                             for action in todo {
                                 println!("{}% -> {action:?}", r.capacity);
                                 if let Err(e) = actions::execute(action, &cfg, dry_run, eta) {
                                     eprintln!("action {action:?} failed: {e:#}");
+                                    if matches!(action, guard::Action::Suspend(_)) {
+                                        guard.suspend_failed();
+                                    }
                                 }
                             }
                         }
@@ -154,7 +166,7 @@ fn main() -> Result<()> {
                 // each line: "<unix time> <name> <0|1>"
                 let parts: Vec<&str> = line.split_whitespace().collect();
                 if let [when, name, online] = parts[..] {
-                    let ago = now - when.parse::<i64>().unwrap_or(now);
+                    let ago = now.saturating_sub(when.parse::<i64>().unwrap_or(now));
                     let what = if online == "1" { "plugged in" } else { "unplugged" };
                     println!("{:>9} ago  {name} {what}", fmt_minutes(ago as f64 / 60.0));
                 }
